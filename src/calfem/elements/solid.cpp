@@ -11,12 +11,15 @@
 
 #include <calfem/elements/solid.h>
 
-#include "detail/gauss.h"
+#include <calfem/kernels/soli8.h>
+
 #include "detail/log.h"
-#include "detail/shape_functions.h"
+
+#include <Eigen/Core>
 
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 namespace calfem {
@@ -25,13 +28,29 @@ using namespace detail;
 
 namespace {
 
-Matrix brickCoords(const RowVec &ex, const RowVec &ey, const RowVec &ez)
+int integrationRule(const RowVec &ep, const char *caller)
 {
-    Matrix c(8, 3);
-    c.col(0) = ex.transpose();
-    c.col(1) = ey.transpose();
-    c.col(2) = ez.transpose();
-    return c;
+    int ir = static_cast<int>(std::lround(ep(0)));
+    if (kernels::soli8_ngp(ir) == 0)
+        throw std::invalid_argument(std::string(caller) + ": the integration rule ir must be 1, 2 or 3.");
+    return ir;
+}
+
+void brickCoords(const RowVec &ex, const RowVec &ey, const RowVec &ez, double xe[24])
+{
+    for (int k = 0; k < 8; k++)
+    {
+        xe[3 * k] = ex(k);
+        xe[3 * k + 1] = ey(k);
+        xe[3 * k + 2] = ez(k);
+    }
+}
+
+void materialArray(const Matrix &D, double Dr[36])
+{
+    for (int r = 0; r < 6; r++)
+        for (int c = 0; c < 6; c++)
+            Dr[6 * r + c] = D(r, c);
 }
 
 void checkJacobian(double detJ, const char *caller)
@@ -40,96 +59,55 @@ void checkJacobian(double detJ, const char *caller)
         logMessage(std::string(caller) + ": warning, Jacobian determinant is zero or negative.");
 }
 
-// Strain-displacement matrix (6 x 24, strains [xx, yy, zz, xy, xz, yz]) and displacement
-// interpolation (3 x 24)
-void brickMatrices(const Matrix &dNx, const RowVec &N, Matrix &B, Matrix &N2)
-{
-    B = Matrix::Zero(6, 24);
-    N2 = Matrix::Zero(3, 24);
-
-    for (int k = 0; k < 8; k++)
-    {
-        B(0, 3 * k) = dNx(0, k);
-        B(1, 3 * k + 1) = dNx(1, k);
-        B(2, 3 * k + 2) = dNx(2, k);
-        B(3, 3 * k) = dNx(1, k);
-        B(3, 3 * k + 1) = dNx(0, k);
-        B(4, 3 * k) = dNx(2, k);
-        B(4, 3 * k + 2) = dNx(0, k);
-        B(5, 3 * k + 1) = dNx(2, k);
-        B(5, 3 * k + 2) = dNx(1, k);
-
-        N2(0, 3 * k) = N(k);
-        N2(1, 3 * k + 1) = N(k);
-        N2(2, 3 * k + 2) = N(k);
-    }
-}
-
 } // namespace
 
 std::tuple<Matrix, ColVec> soli8e(const RowVec &ex, const RowVec &ey, const RowVec &ez, const RowVec &ep,
                                   const Matrix &D, const RowVec &eq)
 {
-    auto rule = gaussRule3D(static_cast<int>(std::lround(ep(0))), "soli8e");
-    Matrix coords = brickCoords(ex, ey, ez);
-    ColVec b = eq.transpose();
+    int ir = integrationRule(ep, "soli8e");
 
-    Matrix Ke = Matrix::Zero(24, 24);
-    ColVec fe = ColVec::Zero(24);
+    double xe[24], Dr[36], b[3] = {eq(0), eq(1), eq(2)};
+    brickCoords(ex, ey, ez, xe);
+    materialArray(D, Dr);
 
-    RowVec N;
-    Matrix dNr, B, N2;
+    Eigen::Matrix<double, 24, 24, Eigen::RowMajor> Ke;
+    ColVec fe(24);
+    checkJacobian(kernels::soli8e(xe, Dr, ir, Ke.data(), b, fe.data()), "soli8e");
 
-    for (Eigen::Index i = 0; i < rule.points.rows(); i++)
-    {
-        brick8Shape(rule.points(i, 0), rule.points(i, 1), rule.points(i, 2), N, dNr);
-
-        Matrix JT = dNr * coords;
-        double detJ = JT.determinant();
-        checkJacobian(detJ, "soli8e");
-
-        brickMatrices(JT.inverse() * dNr, N, B, N2);
-
-        Ke += B.transpose() * D * B * detJ * rule.weights(i);
-        fe += N2.transpose() * b * detJ * rule.weights(i);
-    }
-
-    return {Ke, fe};
+    return {Matrix(Ke), fe};
 }
 
 Matrix soli8e(const RowVec &ex, const RowVec &ey, const RowVec &ez, const RowVec &ep, const Matrix &D)
 {
-    return std::get<0>(soli8e(ex, ey, ez, ep, D, RowVec::Zero(3)));
+    int ir = integrationRule(ep, "soli8e");
+
+    double xe[24], Dr[36];
+    brickCoords(ex, ey, ez, xe);
+    materialArray(D, Dr);
+
+    Eigen::Matrix<double, 24, 24, Eigen::RowMajor> Ke;
+    checkJacobian(kernels::soli8e(xe, Dr, ir, Ke.data()), "soli8e");
+
+    return Matrix(Ke);
 }
 
 std::tuple<Matrix, Matrix, Matrix> soli8s(const RowVec &ex, const RowVec &ey, const RowVec &ez, const RowVec &ep,
                                           const Matrix &D, const RowVec &ed)
 {
-    auto rule = gaussRule3D(static_cast<int>(std::lround(ep(0))), "soli8s");
-    Matrix coords = brickCoords(ex, ey, ez);
-    auto ngp = rule.points.rows();
+    int ir = integrationRule(ep, "soli8s");
+    int ngp = kernels::soli8_ngp(ir);
 
-    Matrix et(ngp, 6), es(ngp, 6), eci(ngp, 3);
+    double xe[24], Dr[36], u[24];
+    brickCoords(ex, ey, ez, xe);
+    materialArray(D, Dr);
+    for (int i = 0; i < 24; i++)
+        u[i] = ed(i);
 
-    RowVec N;
-    Matrix dNr, B, N2;
+    using RowMajor = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    RowMajor et(ngp, 6), es(ngp, 6), eci(ngp, 3);
+    checkJacobian(kernels::soli8s(xe, Dr, ir, u, et.data(), es.data(), eci.data()), "soli8s");
 
-    for (Eigen::Index i = 0; i < ngp; i++)
-    {
-        brick8Shape(rule.points(i, 0), rule.points(i, 1), rule.points(i, 2), N, dNr);
-        eci.row(i) = N * coords;
-
-        Matrix JT = dNr * coords;
-        checkJacobian(JT.determinant(), "soli8s");
-
-        brickMatrices(JT.inverse() * dNr, N, B, N2);
-
-        ColVec ee = B * ed.transpose();
-        et.row(i) = ee.transpose();
-        es.row(i) = (D * ee).transpose();
-    }
-
-    return {et, es, eci};
+    return {Matrix(et), Matrix(es), Matrix(eci)};
 }
 
 } // namespace calfem

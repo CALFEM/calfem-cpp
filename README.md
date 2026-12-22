@@ -20,7 +20,10 @@ Currently available:
   `_total`, `_total_3d`)
 - **DOF utilities**: `create_dofs`, `coord_extract`, `extract_edof`, `extract_eldisp`, `convert_to_node_topo`,
   `beam2crd`, `scalfact2`
-- Dense and sparse assembly
+- Dense and sparse assembly; CSR matrices with a precomputed pattern (`csr_pattern`, `csr_assem`,
+  `csr_apply_bc`) for large problems
+- **Structured meshes**: `box_mesh` (3D box of 8-node bricks, no external mesher)
+- **Element kernels**: allocation-free, array-based `kernels::soli8e/soli8s` for high-performance loops
 
 - **Geometry and mesh generation**: `Geometry` (points, splines, B-splines, circle and ellipse arcs, surfaces
   with holes, structured surfaces and volumes, markers), `create_mesh` / `MeshGenerator` with a built-in 2D
@@ -101,6 +104,9 @@ git):
 | `calfem/material.h` | `hooke`, `effmises`                                                                              |
 | `calfem/dofs.h`     | `create_dofs`, `coord_extract`, `extract_edof`, `extract_eldisp`, `stress2nodal`, ...            |
 | `calfem/assembly.h` | `assem`, `spassem`                                                                               |
+| `calfem/csr.h`      | `CsrMatrix`, `csr_pattern`, `csr_assem`, `csr_add`, `csr_apply_bc`, `csr_reactions`, `csr_to_sparse` |
+| `calfem/structured_mesh.h` | `box_mesh`, `BoxMesh`, `BoxFace`                                                          |
+| `calfem/kernels/soli8.h` | `kernels::soli8e`, `kernels::soli8s` (plain arrays, no allocation; usable in GPU code)      |
 | `calfem/boundary.h` | `BoundaryDofs`, `apply_bc`, `apply_force`, ...                                                   |
 | `calfem/solvers.h`  | `solveq`, `spsolveq`, `SparseSolver`, `red`, `statcon`, `eigen`, `SolverError`                   |
 | `calfem/dynamics.h` | `step1`, `step2`, `gfunc`, `TimeHistory`                                                         |

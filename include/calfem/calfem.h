@@ -18,10 +18,13 @@
 #include <calfem/elements.h>
 #include <calfem/dofs.h>
 #include <calfem/assembly.h>
+#include <calfem/csr.h>
 #include <calfem/boundary.h>
 #include <calfem/solvers.h>
 #include <calfem/dynamics.h>
 #include <calfem/vis.h>
+#include <calfem/structured_mesh.h>
+#include <calfem/kernels/soli8.h>
 
 #ifdef CALFEM_WITH_MESH
 #include <calfem/geometry.h>

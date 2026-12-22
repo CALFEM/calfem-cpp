@@ -25,6 +25,14 @@ packages), and the Qt presets only add `CALFEM_WITH_QT=ON`. Keep the feature lis
   `material.h`, `dofs.h`, `assembly.h`, `boundary.h`, `solvers.h`, `dynamics.h`, `vis.h` and `elements/*.h` (one header per element family, collected by
   `elements.h`). New element families get `include/calfem/elements/<family>.h` + `src/calfem/elements/<family>.cpp`
   and an include in `elements.h`; future modules (materials, geometry, mesh) follow the same pattern.
+- `include/calfem/kernels/` header-only element kernels (`soli8.h`): plain arrays, fixed sizes, no allocation,
+  logging or exceptions, `CALFEM_HOST_DEVICE` (`kernels/config.h`) so they compile for CUDA/HIP. The Eigen-based
+  element functions wrap them (`soli8e`/`soli8s`), so both give identical results. These are the building blocks for
+  the HPC benchmark (serial baseline first, then OpenMP, MPI, CUDA).
+- `csr.h`/`csr.cpp` CSR matrix with a precomputed pattern (`csr_pattern` from edof, `csr_assem`/`csr_add` into the
+  values, `csr_apply_bc` in place keeping the diagonal); 64-bit row pointers, zero-based int columns.
+  `structured_mesh.h`/`.cpp` `box_mesh` (hex8 box, z fastest/x slowest numbering, face markers `BoxFace`; core
+  library, independent of `CALFEM_WITH_MESH`).
 - `src/calfem/detail/` private headers (not installed), e.g. `detail/log.h` with `logMessage`/`logError`.
 - `src/calfem/mesh/` geometry meshing (only with `CALFEM_WITH_MESH`): `curves.*` curve evaluation/division,
   `builtin_mesher.cpp` (2D: transfinite + CDT), `geo_writer.cpp` (port of calfem-python's `_writeGeoFile`; keep it
