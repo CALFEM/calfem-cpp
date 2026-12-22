@@ -99,7 +99,7 @@ TEST_CASE("Plane elements reproduce a constant strain field", "[plane]")
 
         // In-plane strains [xx, yy, xy]
         auto inPlane = [](const Matrix &e) {
-            return e.cols() == 3 ? Matrix(e) : Matrix(e(Eigen::all, std::vector<Eigen::Index>{0, 1, 3}));
+            return e.cols() == 3 ? Matrix(e) : Matrix(e(Eigen::placeholders::all, std::vector<Eigen::Index>{0, 1, 3}));
         };
 
         CHECK((inPlane(etq) - expected).cwiseAbs().maxCoeff() < 1e-14);

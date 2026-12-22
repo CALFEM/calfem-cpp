@@ -19,12 +19,16 @@
 #include <calfem/dofs.h>
 #include <calfem/assembly.h>
 #include <calfem/csr.h>
+#include <calfem/iterative.h>
 #include <calfem/boundary.h>
 #include <calfem/solvers.h>
 #include <calfem/dynamics.h>
 #include <calfem/vis.h>
 #include <calfem/structured_mesh.h>
+#include <calfem/postprocess.h>
+#include <calfem/vtk.h>
 #include <calfem/kernels/soli8.h>
+#include <calfem/kernels/stress.h>
 
 #ifdef CALFEM_WITH_MESH
 #include <calfem/geometry.h>

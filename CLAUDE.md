@@ -18,6 +18,11 @@ Requires vcpkg, located by `cmake/vcpkg_detect.cmake` (`VCPKG_ROOT`, `vcpkg` on 
 single `vcpkg_installed/`; all presets request the same `VCPKG_MANIFEST_FEATURES` (vcpkg removes unrequested
 packages), and the Qt presets only add `CALFEM_WITH_QT=ON`. Keep the feature lists identical.
 
+Without vcpkg: `debug-novcpkg`/`release-novcpkg` (and `-qt` variants) set `CALFEM_VCPKG_DETECT=OFF` and
+`CALFEM_FETCH_DEPS=ON` (`cmake/fetch_dependencies.cmake`): CDT, Catch2 and nlohmann_json come from the system or
+are downloaded (versions and hashes pinned to the vcpkg baseline; update both together). Eigen (and Qt) must be
+installed. Code must build with Eigen 3.4 and 5.x (e.g. `Eigen::placeholders::all`, not `Eigen::all`).
+
 ## Layout
 
 - `include/calfem/` public headers, `src/calfem/` sources (same structure), target `calfem::calfem` (static by
@@ -32,7 +37,12 @@ packages), and the Qt presets only add `CALFEM_WITH_QT=ON`. Keep the feature lis
 - `csr.h`/`csr.cpp` CSR matrix with a precomputed pattern (`csr_pattern` from edof, `csr_assem`/`csr_add` into the
   values, `csr_apply_bc` in place keeping the diagonal); 64-bit row pointers, zero-based int columns.
   `structured_mesh.h`/`.cpp` `box_mesh` (hex8 box, z fastest/x slowest numbering, face markers `BoxFace`; core
-  library, independent of `CALFEM_WITH_MESH`).
+  library, independent of `CALFEM_WITH_MESH`). `iterative.h`/`.cpp` Jacobi-preconditioned CG (`pcg`) from
+  explicit vector kernels (`spmv`, `dot`, `axpy`, ...) on a `LinearOperator`: `CsrOperator` or the matrix-free
+  `Soli8Operator` (kernels `soli8_apply`/`soli8_diag`), whose `apply_bc` matches `csr_apply_bc`.
+  `postprocess.h` `soli8_stresses` (element-mean stresses and von Mises, kernel `kernels/stress.h`) and
+  `nodal_values`; `vtk.h` `write_vtu` (ASCII, inline base64, appended raw) and `write_pvtu`.
+  `detail/soli8_mesh.h` validates and flattens brick meshes for both element loops.
 - `src/calfem/detail/` private headers (not installed), e.g. `detail/log.h` with `logMessage`/`logError`.
 - `src/calfem/mesh/` geometry meshing (only with `CALFEM_WITH_MESH`): `curves.*` curve evaluation/division,
   `builtin_mesher.cpp` (2D: transfinite + CDT), `geo_writer.cpp` (port of calfem-python's `_writeGeoFile`; keep it
@@ -66,6 +76,11 @@ packages), and the Qt presets only add `CALFEM_WITH_QT=ON`. Keep the feature lis
 - `tests/` Catch2 tests, one `test_*.cpp` per area, picked up by glob.
 - `tests/reference/` frozen copy of the calfem code ObjectiveFrame was built against (namespace `calfem_ref`).
   `test_objectiveframe_compat.cpp` checks signatures and compares results against it. Never edit the reference.
+- `bench/` HPC benchmark (`CALFEM_BUILD_BENCHMARKS`, on in all presets): `cantilever3d.cpp` serial baseline
+  (phases timed in the program, JSON/CSV records, checksums for the parallel versions), `common.h` shared
+  helpers, `run_scaling.sh`/`plot_scaling.py`, two CTest smoke tests. `bench`/`bench-novcpkg` presets build
+  Release with `CALFEM_NATIVE_ARCH` into `bin/bench`. Keep the CSV columns stable: later versions (OpenMP,
+  MPI, CUDA) write the same ones. See `bench/README.md`.
 - `src/examples/` example programs (listed in `src/examples/CMakeLists.txt`). Every example `<name>` has a
   visualisation version `<name>_vis.cpp` (added automatically by the CMake list) using the shared helpers in
   `example_vis.h` (graphs, arrows, 3D projection, `finish()`: Qt windows or `--svg`).

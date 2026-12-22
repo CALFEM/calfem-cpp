@@ -589,7 +589,7 @@ std::tuple<ColVec, Matrix> eigen(const Matrix &K, const Matrix &M, const IntColV
     }
 
     Matrix X = Matrix::Zero(K.rows(), static_cast<Eigen::Index>(fdof.size()));
-    X(fdof, Eigen::all) = solver.eigenvectors();
+    X(fdof, Eigen::placeholders::all) = solver.eigenvectors();
 
     return {solver.eigenvalues(), X};
 }

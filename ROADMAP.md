@@ -24,9 +24,9 @@ go into the library; the benchmark program and its OpenMP, MPI and CUDA versions
 | 1 | Structured 3D box mesh | Done |
 | 2 | Allocation-free element kernels | Done |
 | 3 | CSR assembly with a precomputed pattern | Done |
-| 4 | Iterative solver from explicit kernels | Planned |
-| 5 | Post-processing and VTK output | Planned |
-| 6 | Benchmark program and harness | Planned |
+| 4 | Iterative solver from explicit kernels | Done |
+| 5 | Post-processing and VTK output | Done |
+| 6 | Benchmark program and harness | Done |
 
 ### Phase 1: Structured 3D box mesh (done)
 
@@ -64,35 +64,101 @@ Open points:
 - Element matrices are symmetric only to rounding. Computing one triangle and mirroring it would make them
   exactly symmetric and halve the kernel's arithmetic.
 - `csr_add` locates entries by binary search. A precomputed element-to-value map is faster but uses much more
-  memory; measure the trade-off in Phase 6.
+  memory. Measured in Phase 6 (`--assembly map`): it halves the element loop but costs more to build than it
+  saves, and 4.6 kB per element, so it only pays off when the matrix is assembled repeatedly.
 
-### Phase 4: Iterative solver from explicit kernels
+### Phase 4: Iterative solver from explicit kernels (done)
 
-- Jacobi-preconditioned CG built on our own `spmv`, `dot`, `axpy` and `norm` over the raw CSR arrays, not
-  `Eigen::ConjugateGradient`: these small kernels are what the OpenMP, MPI and CUDA versions replace.
-- Matrix-free operator (element-by-element K·u) behind the same interface. It skips assembly and has higher
-  arithmetic intensity, which makes it a good GPU comparison.
-- `SimplicialLLT` stays as the reference solution for small sizes.
-- Tests: CG agrees with the direct solver to the tolerance; matrix-free and CSR results agree.
+`calfem/iterative.h`, kernels `soli8_apply` and `soli8_diag` in `calfem/kernels/soli8.h`.
 
-### Phase 5: Post-processing and VTK output
+- `pcg` (Jacobi-preconditioned CG, or plain CG) built on our own `spmv`, `dot`, `norm`, `axpy`, `xpby` and
+  `vmul` over raw arrays, not `Eigen::ConjugateGradient`: these small kernels are what the OpenMP, MPI and
+  CUDA versions replace. The raw-array form returns `CgResult` (iterations, relative residual, converged,
+  breakdown) without throwing; the `ColVec` form throws `SolverError`.
+- `LinearOperator` interface (`size`, `apply`, `diagonal`) with two implementations: `CsrOperator` (assembled,
+  BCs from `csr_apply_bc`) and `Soli8Operator` (matrix-free). `Soli8Operator` keeps only coordinates,
+  topology and edof, and recomputes K·u element by element with `soli8_apply` (B u, D B u, Bᵀ D B u at each
+  Gauss point, no 24 × 24 matrix). Its `apply_bc`/`reactions` give the same constrained system as
+  `csr_apply_bc`/`csr_reactions`.
+- `SimplicialLLT` (`spsolveq`) stays as the reference solution for small sizes.
+- Tests: CG agrees with the direct solver (with and without Jacobi); the matrix-free operator, diagonal,
+  modified load, solution and reactions agree with the assembled CSR matrix for ir = 1, 2, 3; the kernels
+  agree with Ke·u and diag(Ke) from `soli8e`.
 
-- Element stresses and von Mises with the `soli8s` kernel.
-- `.vtu` writer (binary or base64, hexahedra, nodal displacements, cell stresses) for ParaView, designed so it
-  can write `.pvtu` pieces for MPI later.
+Open points:
 
-### Phase 6: Benchmark program and harness
+- The matrix-free scatter `y[dofs] += ye` has the same write conflicts as assembly: the OpenMP version needs
+  element colouring or atomics there as well.
+- `Soli8Operator` assumes one material and a Gauss rule shared by all elements. Per-element D (or a material
+  index) is easy to add when needed.
+- On a structured box all elements are identical, so a single Ke would make matrix-free very cheap. That is
+  deliberately not exploited: the benchmark should behave like a general mesh.
+- CG stops on the recursively updated residual. The benchmark reports the true residual ‖b − A x‖ / ‖b‖ as
+  well (Phase 6).
 
-`bench/` directory, CMake option `CALFEM_BUILD_BENCHMARKS`.
+### Phase 5: Post-processing and VTK output (done)
 
-- `cantilever3d --nx --ny --nz --solver {cg,mf,direct} --tol --repeat --vtk`
-- Timing of each phase: mesh, pattern, element computation and assembly, BCs, solve, stresses, output. Timing
-  stays in the program; the library never prints.
-- JSON/CSV output: dofs, non-zeros, memory, CG iterations, time per phase, SpMV GB/s and GFLOP/s, dofs/s.
-- Verification: tip deflection against beam theory, and a solution-norm checksum that parallel versions must
-  reproduce.
-- A `bench` preset (Release, `-O3 -march=native`, `EIGEN_DONT_PARALLELIZE` so the baseline is truly serial) and
-  a small Python script for scaling plots.
+`calfem/postprocess.h`, `calfem/vtk.h`, kernel `von_mises` in `calfem/kernels/stress.h`.
+
+- `soli8_stresses(mesh, D, ir, a)` returns per element the mean of the Gauss point stresses (`soli8s` kernel)
+  and its von Mises stress, in one element loop over flat arrays (shared with `Soli8Operator` through
+  `detail/soli8_mesh.h`). `nodal_values(dofs, a)` gives displacements per node.
+- `write_vtu(filename, grid, format)` writes an unstructured grid (`VtkGrid`: points, 1-based cells, point and
+  cell fields with optional component names) as ASCII, inline base64 or appended raw binary (default).
+  Float64 data, Int64 connectivity and offsets, `header_type="UInt64"`, so sizes beyond 2³¹ work. Cell type
+  from the nodes per cell (hexahedra, quads, triangles, tetrahedra, lines, quadratic quad/triangle) or set
+  explicitly; CALFEM node orders are VTK's.
+- `write_pvtu(filename, pieces, grid)` writes the parallel file listing one `.vtu` per process.
+- Tests: stresses agree with `soli8s` and `effmises` element by element, uniform tension gives the exact
+  stress and lateral contraction; the `.vtu` files are read back in all three formats and compared value by
+  value. Checked once by hand with ParaView 6.2 (all formats and a two-piece `.pvtu` read with identical
+  values, component names shown).
+
+Open points:
+
+- Stresses are element averages. Nodal (averaged) stresses are left to ParaView (Cell Data to Point Data).
+- No compression (zlib) in the writer: appended raw is the fastest to write, which matters more here.
+- For MPI each piece should contain only its local points (renumbered), with ghost cells marked if needed.
+  The writer already takes any point/cell subset; the renumbering belongs with the partitioning.
+
+### Phase 6: Benchmark program and harness (done)
+
+`bench/` (option `CALFEM_BUILD_BENCHMARKS`, on in all presets; see `bench/README.md`).
+
+- `cantilever3d --size N | --nx --ny --nz, --solver cg,mf,direct, --assembly search|map, --tol, --repeat,
+  --vtk, --json, --csv`. Several solvers in one run are compared by checksum (exit status 3 if they differ).
+- Every phase is timed in the program (mesh, pattern, map, assembly, bc, solve, stresses, output), minimum and
+  mean over `--repeat`. The operator kernel is timed separately for GFLOP/s and GB/s.
+- JSON or CSV records with flat columns: sizes, non-zeros, operator and map bytes, peak RSS, iterations,
+  recursive and true residual, phase times, dofs/s, kernel throughput, verification values.
+- Verification: tip deflection against beam theory with shear deformation, true residual, and the checksums
+  `‖a‖₂` and `Σ a` that the parallel versions must reproduce.
+- `bench` / `bench-novcpkg` presets (Release, `CALFEM_NATIVE_ARCH`: `-march=native` or `-mcpu=native`, no
+  tests or examples, `bin/bench/`); `EIGEN_DONT_PARALLELIZE` on the benchmark. `common.h` holds the
+  command line, timing, memory and JSON/CSV helpers for all benchmark programs.
+- `run_scaling.sh` (size sweep, one process per solver and size) and `plot_scaling.py` (phase times,
+  iterations, kernel throughput and memory against dofs).
+- Two CTest smoke tests: all three solvers agree on a small mesh, and map assembly matches.
+
+Serial baseline, `--size 20` (200 × 20 × 20 bricks, 266k dofs, 20M non-zeros), one core of an AMD EPYC 7413,
+GCC 15 `-O3 -march=native`:
+
+| | cg (CSR) | mf (matrix-free) |
+|---|---|---|
+| assembly / setup | 0.54 s (0.26 s with map, plus 0.37 s to build it) | 0.05 s |
+| solve (≈ 800 iterations) | 11.3 s | 51.7 s |
+| kernel | SpMV 12.6 ms, 3.2 GFLOP/s, 19.6 GB/s | 63 ms, 8.0 GFLOP/s |
+| operator memory | 244 MB (+ 368 MB map) | 15 MB |
+| tip deflection / beam theory | 0.9915 | 0.9915 |
+
+SpMV runs at the memory bandwidth of one core; the matrix-free product does 13 times the arithmetic with 16
+times less memory, which is the trade-off the GPU stage explores. The CG iteration count grows with the size
+(Jacobi does not fix the conditioning), so solve time grows faster than the dof count.
+
+Open points:
+
+- Peak RSS is per process; compare memory with one solver per run (`run_scaling.sh` does).
+- Stronger preconditioners (e.g. multigrid) are out of scope: the iteration count is part of the benchmark.
 
 ## Parallel versions
 

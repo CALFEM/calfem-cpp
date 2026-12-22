@@ -3,14 +3,22 @@
   "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
   "configurePresets": [
     {
-      "name": "base",
+      "name": "common",
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-${presetName}",
       "cacheVariables": {
+        "CALFEM_BUILD_TESTS": "ON",
+        "CALFEM_BUILD_BENCHMARKS": "ON"
+      }
+    },
+    {
+      "name": "base",
+      "hidden": true,
+      "inherits": "common",
+      "cacheVariables": {
         "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
-        "VCPKG_MANIFEST_FEATURES": "tests;mesh;qt",
-        "CALFEM_BUILD_TESTS": "ON"
+        "VCPKG_MANIFEST_FEATURES": "tests;mesh;qt"
       }
     },
     {
@@ -56,6 +64,60 @@
       "displayName": "Visual Studio solution with Qt",
       "description": "Multi-config Visual Studio solution with Qt (build-vs-qt/calfem.slnx)",
       "inherits": [ "qt", "vs" ]
+    },
+    {
+      "name": "novcpkg",
+      "hidden": true,
+      "description": "Without vcpkg: Eigen (and Qt) must be installed, CDT, Catch2 and nlohmann_json are downloaded when not found",
+      "inherits": "common",
+      "cacheVariables": {
+        "CALFEM_VCPKG_DETECT": "OFF",
+        "CALFEM_FETCH_DEPS": "ON"
+      }
+    },
+    {
+      "name": "debug-novcpkg",
+      "displayName": "Debug without vcpkg",
+      "inherits": "novcpkg",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "release-novcpkg",
+      "displayName": "Release without vcpkg",
+      "inherits": "novcpkg",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "debug-novcpkg-qt",
+      "displayName": "Debug without vcpkg, with Qt",
+      "inherits": [ "qt", "debug-novcpkg" ]
+    },
+    {
+      "name": "release-novcpkg-qt",
+      "displayName": "Release without vcpkg, with Qt",
+      "inherits": [ "qt", "release-novcpkg" ]
+    },
+    {
+      "name": "benchmark",
+      "hidden": true,
+      "description": "Optimised for this machine, benchmarks only (no tests or examples), executables in bin/bench",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CALFEM_NATIVE_ARCH": "ON",
+        "CALFEM_BUILD_TESTS": "OFF",
+        "CALFEM_BUILD_EXAMPLES": "OFF",
+        "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/bin/bench"
+      }
+    },
+    {
+      "name": "bench",
+      "displayName": "Benchmarks (Release, native)",
+      "inherits": [ "benchmark", "base" ]
+    },
+    {
+      "name": "bench-novcpkg",
+      "displayName": "Benchmarks (Release, native) without vcpkg",
+      "inherits": [ "benchmark", "novcpkg" ]
     }
   ],
   "buildPresets": [
@@ -66,7 +128,13 @@
     { "name": "debug-qt", "configurePreset": "debug-qt" },
     { "name": "release-qt", "configurePreset": "release-qt" },
     { "name": "vs-qt-debug", "configurePreset": "vs-qt", "configuration": "Debug" },
-    { "name": "vs-qt-release", "configurePreset": "vs-qt", "configuration": "Release" }
+    { "name": "vs-qt-release", "configurePreset": "vs-qt", "configuration": "Release" },
+    { "name": "debug-novcpkg", "configurePreset": "debug-novcpkg" },
+    { "name": "release-novcpkg", "configurePreset": "release-novcpkg" },
+    { "name": "debug-novcpkg-qt", "configurePreset": "debug-novcpkg-qt" },
+    { "name": "release-novcpkg-qt", "configurePreset": "release-novcpkg-qt" },
+    { "name": "bench", "configurePreset": "bench" },
+    { "name": "bench-novcpkg", "configurePreset": "bench-novcpkg" }
   ],
   "testPresets": [
     {
@@ -111,6 +179,26 @@
       "name": "vs-qt-release",
       "configurePreset": "vs-qt",
       "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "debug-novcpkg",
+      "configurePreset": "debug-novcpkg",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release-novcpkg",
+      "configurePreset": "release-novcpkg",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "debug-novcpkg-qt",
+      "configurePreset": "debug-novcpkg-qt",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release-novcpkg-qt",
+      "configurePreset": "release-novcpkg-qt",
       "output": { "outputOnFailure": true }
     }
   ]

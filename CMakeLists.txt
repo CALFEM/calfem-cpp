@@ -24,6 +24,17 @@ option(CALFEM_WITH_GMSH "Use the Gmsh library for mesh generation (GPL)" OFF)
 # Interactive figure windows for calfem::vis (target calfem::vis_qt, vcpkg feature "qt")
 option(CALFEM_WITH_QT "Build the Qt backend for calfem::vis (calfem::vis_qt)" OFF)
 
+# Builds without vcpkg: take CDT, Catch2 and nlohmann_json from the system when found, otherwise download them
+# (cmake/fetch_dependencies.cmake). Eigen (and Qt with CALFEM_WITH_QT) must be installed.
+# HPC benchmark programs in bench/ (serial baseline, see ROADMAP.md)
+option(CALFEM_BUILD_BENCHMARKS "Build the benchmark programs in bench/" OFF)
+
+# Optimise for the build machine (-march=native, or -mcpu=native where -march is not supported).
+# For benchmarks only: the binaries may not run on other processors.
+option(CALFEM_NATIVE_ARCH "Compile for the processor of the build machine" OFF)
+
+option(CALFEM_FETCH_DEPS "Download dependencies that are not installed (for builds without vcpkg)" OFF)
+
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 
 if(PROJECT_IS_TOP_LEVEL)
@@ -37,10 +48,27 @@ if(PROJECT_IS_TOP_LEVEL)
     endif()
 endif()
 
+if(CALFEM_NATIVE_ARCH)
+    include(CheckCXXCompilerFlag)
+    check_cxx_compiler_flag(-march=native CALFEM_HAS_MARCH_NATIVE)
+    check_cxx_compiler_flag(-mcpu=native CALFEM_HAS_MCPU_NATIVE)
+    if(CALFEM_HAS_MARCH_NATIVE)
+        add_compile_options(-march=native)
+    elseif(CALFEM_HAS_MCPU_NATIVE)
+        add_compile_options(-mcpu=native)
+    else()
+        message(WARNING "CALFEM_NATIVE_ARCH: the compiler accepts neither -march=native nor -mcpu=native")
+    endif()
+endif()
+
 find_package(Eigen3 CONFIG REQUIRED)
 
 if(Eigen3_VERSION VERSION_LESS 3.4)
     message(FATAL_ERROR "calfem requires Eigen 3.4 or later (found ${Eigen3_VERSION})")
+endif()
+
+if(CALFEM_FETCH_DEPS)
+    include(fetch_dependencies)
 endif()
 
 if(CALFEM_WITH_MESH)
@@ -73,6 +101,10 @@ endif()
 if(CALFEM_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(CALFEM_BUILD_BENCHMARKS)
+    add_subdirectory(bench)
 endif()
 
 if(CALFEM_INSTALL)

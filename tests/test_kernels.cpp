@@ -212,3 +212,35 @@ TEST_CASE("kernels::soli8s: matches soli8s and K u", "[kernels]")
     }
     CHECK_THAT(sum, WithinRel(work, 1e-10));
 }
+
+TEST_CASE("kernels::soli8_apply and soli8_diag: match Ke u and diag(Ke)", "[kernels]")
+{
+    double xe[24];
+    distortedBrick(xe);
+    double Dr[36];
+    toArray(hooke(4, 210e9, 0.3), Dr);
+
+    double u[24];
+    for (int i = 0; i < 24; i++)
+        u[i] = std::sin(1.0 + 0.7 * i) * 1e-3;
+
+    for (int ir = 1; ir <= 3; ir++)
+    {
+        RowMajor Ke(24, 24);
+        double detK = kernels::soli8e(xe, Dr, ir, Ke.data());
+
+        double y[24], d[24];
+        CHECK(kernels::soli8_apply(xe, Dr, ir, u, y) == detK);
+        CHECK(kernels::soli8_diag(xe, Dr, ir, d) == detK);
+
+        double scale = Ke.cwiseAbs().maxCoeff();
+        for (int i = 0; i < 24; i++)
+        {
+            double ref = 0.0;
+            for (int j = 0; j < 24; j++)
+                ref += Ke(i, j) * u[j];
+            CHECK(std::abs(y[i] - ref) < 1e-12 * scale * 1e-3);
+            CHECK_THAT(d[i], WithinRel(Ke(i, i), 1e-12));
+        }
+    }
+}

@@ -296,4 +296,105 @@ CALFEM_HOST_DEVICE inline double soli8s(const double xe[24], const double D[36],
     return detMin;
 }
 
+// Matrix-free product ye = Ke ue, without forming Ke: at each Gauss point the strain B ue, the
+// stress D B ue and its contribution B^T D B ue detJ w. Several times fewer operations than
+// soli8e (no 24 x 24 matrix), so a matrix-free operator can redo it in every iteration. ye is
+// overwritten.
+// Returns the smallest detJ.
+CALFEM_HOST_DEVICE inline double soli8_apply(const double xe[24], const double D[36], int ir, const double ue[24],
+                                             double ye[24])
+{
+    for (int i = 0; i < 24; i++)
+        ye[i] = 0.0;
+
+    int ngp = soli8_ngp(ir);
+    double detMin = 0.0;
+
+    for (int g = 0; g < ngp; g++)
+    {
+        double xsi, eta, zet, w;
+        soli8_gauss_point(ir, g, xsi, eta, zet, w);
+
+        double dNx[3][8];
+        double detJ = brick8_gradients(xe, xsi, eta, zet, dNx);
+        if (g == 0 || detJ < detMin)
+            detMin = detJ;
+
+        double e[6] = {0, 0, 0, 0, 0, 0};
+        for (int k = 0; k < 8; k++)
+        {
+            double bx = dNx[0][k], by = dNx[1][k], bz = dNx[2][k];
+            double ux = ue[3 * k], uy = ue[3 * k + 1], uz = ue[3 * k + 2];
+            e[0] += bx * ux;
+            e[1] += by * uy;
+            e[2] += bz * uz;
+            e[3] += by * ux + bx * uy;
+            e[4] += bz * ux + bx * uz;
+            e[5] += bz * uy + by * uz;
+        }
+
+        double dv = detJ * w;
+        double s[6];
+        for (int r = 0; r < 6; r++)
+        {
+            double sr = 0.0;
+            for (int c = 0; c < 6; c++)
+                sr += D[6 * r + c] * e[c];
+            s[r] = sr * dv;
+        }
+
+        for (int k = 0; k < 8; k++)
+        {
+            double bx = dNx[0][k], by = dNx[1][k], bz = dNx[2][k];
+            ye[3 * k] += bx * s[0] + by * s[3] + bz * s[4];
+            ye[3 * k + 1] += by * s[1] + bx * s[3] + bz * s[5];
+            ye[3 * k + 2] += bz * s[2] + bx * s[4] + by * s[5];
+        }
+    }
+
+    return detMin;
+}
+
+// Diagonal of Ke (de[i] = Ke[24 * i + i]) without forming Ke, e.g. for a Jacobi preconditioner
+// with a matrix-free operator. de is overwritten. Returns the smallest detJ.
+CALFEM_HOST_DEVICE inline double soli8_diag(const double xe[24], const double D[36], int ir, double de[24])
+{
+    for (int i = 0; i < 24; i++)
+        de[i] = 0.0;
+
+    // Strain components touched by u_x, u_y, u_z of a node (the non-zeros of a column of B_a)
+    const int idx[3][3] = {{0, 3, 4}, {1, 3, 5}, {2, 4, 5}};
+
+    int ngp = soli8_ngp(ir);
+    double detMin = 0.0;
+
+    for (int g = 0; g < ngp; g++)
+    {
+        double xsi, eta, zet, w;
+        soli8_gauss_point(ir, g, xsi, eta, zet, w);
+
+        double dNx[3][8];
+        double detJ = brick8_gradients(xe, xsi, eta, zet, dNx);
+        if (g == 0 || detJ < detMin)
+            detMin = detJ;
+
+        double dv = detJ * w;
+        for (int k = 0; k < 8; k++)
+        {
+            double bx = dNx[0][k], by = dNx[1][k], bz = dNx[2][k];
+            const double v[3][3] = {{bx, by, bz}, {by, bx, bz}, {bz, bx, by}};
+            for (int c = 0; c < 3; c++)
+            {
+                double d = 0.0;
+                for (int p = 0; p < 3; p++)
+                    for (int q = 0; q < 3; q++)
+                        d += v[c][p] * v[c][q] * D[6 * idx[c][p] + idx[c][q]];
+                de[3 * k + c] += d * dv;
+            }
+        }
+    }
+
+    return detMin;
+}
+
 } // namespace calfem::kernels
